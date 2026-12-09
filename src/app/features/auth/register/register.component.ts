@@ -2,11 +2,11 @@ import {
   Component,
   ElementRef,
   ViewChild,
-  AfterViewInit,
+  OnDestroy,
   inject,
-  signal,
-  effect
+  signal
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import {
   FormBuilder,
@@ -26,39 +26,33 @@ export function passwordsMatchValidator(
 ): ValidationErrors | null {
   const password = control.get('password')?.value;
   const confirm = control.get('confirmPassword')?.value;
+  if (!confirm) return null;
   return password === confirm ? null : { passwordsMismatch: true };
 }
 
 /* ---------------------------------------------
-  Official Email Validator
+  Email Domain Validator (Allows Corporate + Personal, Blocks Throwaway)
 ----------------------------------------------*/
-export function officialEmailValidator(
+export function disposableEmailValidator(
   control: AbstractControl
 ): ValidationErrors | null {
-  const email = control.value;
+  const email = (control.value ?? '').trim().toLowerCase();
   if (!email) return null;
 
-  const allowedDomains = [
-    'gmail.com',
-    'yahoo.com',
-    'yahoo.in',
-    'outlook.com',
-    'hotmail.com',
-    'icloud.com',
-    'live.com',
-    'msn.com'
+  const parts = email.split('@');
+  if (parts.length !== 2) return null;
+
+  const blockedDomains = [
+    'tempmail.com',
+    'mailinator.com',
+    'guerrillamail.com',
+    '10minutemail.com',
+    'yopmail.com',
+    'throwaway.email'
   ];
 
-  const parts = email.split('@');
-  if (parts.length !== 2) return null; 
-
-  const domain = parts[1].toLowerCase();
-
-  if (!allowedDomains.includes(domain)) {
-    return { invalidDomain: true }; 
-  }
-
-  return null;
+  // Kept error key as 'invalidDomain' so existing HTML error checks keep working
+  return blockedDomains.includes(parts[1]) ? { invalidDomain: true } : null;
 }
 
 @Component({
@@ -68,13 +62,14 @@ export function officialEmailValidator(
   templateUrl: './register.component.html',
   styleUrl: './register.component.scss'
 })
-export class RegisterComponent implements AfterViewInit {
+export class RegisterComponent implements OnDestroy {
 
   @ViewChild('tiltCard') tiltCard!: ElementRef<HTMLDivElement>;
 
-  private fb = inject(FormBuilder);
-  private authService = inject(AuthService);
-  private router = inject(Router);
+  private readonly fb = inject(FormBuilder);
+  private readonly authService = inject(AuthService);
+  private readonly router = inject(Router);
+  private redirectTimer?: ReturnType<typeof setTimeout>;
 
   /* ---------------------------
     Signals
@@ -88,7 +83,7 @@ export class RegisterComponent implements AfterViewInit {
   buttonX = signal(0);
   buttonY = signal(0);
   passwordStrength = signal(0);
-  passwordStrengthLabel = signal('Weak');
+  passwordStrengthLabel = signal('');
 
   stars = Array.from({ length: 20 }, (_, i) => i);
   particles = Array.from({ length: 35 }, (_, i) => i);
@@ -98,12 +93,9 @@ export class RegisterComponent implements AfterViewInit {
   ----------------------------- */
   registerForm = this.fb.nonNullable.group({
     name: ['', [Validators.required, Validators.minLength(2)]],
-    email: ['', [Validators.required, Validators.email, officialEmailValidator]],
-    // 🚨 YAHAN MOBILE VALIDATION ADD KIYA HAI 🚨
-    mobile: ['', [
-      Validators.required, 
-      Validators.pattern('^[6-9][0-9]{9}$') // Standard 10-digit number validation
-    ]],
+    email: ['', [Validators.required, Validators.email, disposableEmailValidator]],
+    // Optional & international-friendly (10–15 digits, optional leading +)
+    mobile: ['', [Validators.pattern('^\\+?[0-9]{10,15}$')]],
     password: ['', [Validators.required, Validators.minLength(8)]],
     confirmPassword: ['', Validators.required]
   }, {
@@ -114,25 +106,38 @@ export class RegisterComponent implements AfterViewInit {
     Constructor
   ----------------------------- */
   constructor() {
-    effect(() => {
-      const password = this.registerForm.controls.password.value;
-      this.calculateStrength(password);
-    });
+    // Fixed: FormControl.value is not a signal, so subscribe via valueChanges
+    this.registerForm.controls.password.valueChanges
+      .pipe(takeUntilDestroyed())
+      .subscribe(password => this.calculateStrength(password));
+
+    // Clear banner error as soon as the user edits any input
+    this.registerForm.valueChanges
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => {
+        if (this.errorMessage()) {
+          this.errorMessage.set('');
+        }
+      });
   }
 
-  ngAfterViewInit(): void {}
+  ngOnDestroy(): void {
+    if (this.redirectTimer) {
+      clearTimeout(this.redirectTimer);
+    }
+  }
 
   /* ----------------------------
     Toggle Password
   ----------------------------- */
-  togglePassword() {
+  togglePassword(): void {
     this.showPassword.update(v => !v);
   }
 
   /* ----------------------------
     Mouse Tilt
   ----------------------------- */
-  onMouseMove(event: MouseEvent) {
+  onMouseMove(event: MouseEvent): void {
     if (!this.tiltCard) return;
     const card = this.tiltCard.nativeElement;
     const rect = card.getBoundingClientRect();
@@ -142,8 +147,8 @@ export class RegisterComponent implements AfterViewInit {
     this.mouseX.set(x);
     this.mouseY.set(y);
 
-    const rotateY = ((x / rect.width) - .5) * 18;
-    const rotateX = -((y / rect.height) - .5) * 18;
+    const rotateY = ((x / rect.width) - 0.5) * 18;
+    const rotateX = -((y / rect.height) - 0.5) * 18;
 
     card.style.transform = `
       perspective(1200px)
@@ -153,7 +158,7 @@ export class RegisterComponent implements AfterViewInit {
     `;
   }
 
-  resetTilt() {
+  resetTilt(): void {
     if (!this.tiltCard) return;
     this.tiltCard.nativeElement.style.transform = `
       perspective(1200px)
@@ -166,17 +171,17 @@ export class RegisterComponent implements AfterViewInit {
   /* ----------------------------
     Magnetic Button
   ----------------------------- */
-  moveButton(event: MouseEvent) {
+  moveButton(event: MouseEvent): void {
     const button = event.currentTarget as HTMLElement;
     const rect = button.getBoundingClientRect();
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
-    
+
     this.buttonX.set((x - rect.width / 2) / 7);
     this.buttonY.set((y - rect.height / 2) / 7);
   }
 
-  leaveButton() {
+  leaveButton(): void {
     this.buttonX.set(0);
     this.buttonY.set(0);
   }
@@ -184,14 +189,14 @@ export class RegisterComponent implements AfterViewInit {
   /* ----------------------------
     Password Strength
   ----------------------------- */
-  calculateStrength(password: string) {
+  calculateStrength(password: string): void {
     let score = 0;
     if (!password) {
       this.passwordStrength.set(0);
       this.passwordStrengthLabel.set('');
       return;
     }
-    
+
     if (password.length >= 8) score += 25;
     if (/[A-Z]/.test(password)) score += 20;
     if (/[a-z]/.test(password)) score += 20;
@@ -209,22 +214,27 @@ export class RegisterComponent implements AfterViewInit {
   /* ----------------------------
     Register
   ----------------------------- */
-  onSubmit() {
+  onSubmit(): void {
+    if (this.isLoading()) return;
+
     if (this.registerForm.invalid) {
       this.registerForm.markAllAsTouched();
-      
-      // Email Domain Error Check
-      if (this.registerForm.get('email')?.hasError('invalidDomain')) {
-        this.errorMessage.set('Please use an official email provider (Gmail, Yahoo, Outlook, etc).');
-        return;
-      }
 
-      // 🚨 Mobile Number Error Check 🚨
-      if (this.registerForm.get('mobile')?.hasError('pattern')) {
-        this.errorMessage.set('Please enter a valid 10-digit mobile number.');
-        return;
+      if (this.registerForm.controls.name.invalid) {
+        this.errorMessage.set('Please enter your name (at least 2 characters).');
+      } else if (this.registerForm.controls.email.hasError('invalidDomain')) {
+        this.errorMessage.set('Disposable email addresses are not allowed. Please use a valid work or personal email.');
+      } else if (this.registerForm.controls.email.invalid) {
+        this.errorMessage.set('Please enter a valid email address.');
+      } else if (this.registerForm.controls.mobile.hasError('pattern')) {
+        this.errorMessage.set('Please enter a valid 10 to 15-digit phone number.');
+      } else if (this.registerForm.controls.password.invalid) {
+        this.errorMessage.set('Password must be at least 8 characters long.');
+      } else if (this.registerForm.hasError('passwordsMismatch')) {
+        this.errorMessage.set('Passwords do not match.');
+      } else {
+        this.errorMessage.set('Please fill in all required fields.');
       }
-      
       return;
     }
 
@@ -232,24 +242,31 @@ export class RegisterComponent implements AfterViewInit {
     this.errorMessage.set('');
     this.successMessage.set('');
 
-    const { confirmPassword, ...payload } = this.registerForm.getRawValue();
+    const { confirmPassword, name, email, mobile, password } = this.registerForm.getRawValue();
+    const payload = {
+      name: name.trim(),
+      email: email.trim().toLowerCase(),
+      mobile: mobile.trim(),
+      password
+    };
 
     this.authService.register(payload).subscribe({
       next: (res) => {
         this.isLoading.set(false);
         if (res.success) {
           this.successMessage.set('Account created successfully! Redirecting to login...');
-          
-          setTimeout(() => {
+          this.redirectTimer = setTimeout(() => {
             this.router.navigate(['/login'], {
               state: { email: payload.email }
             });
-          }, 2000);
+          }, 1500);
+        } else {
+          this.errorMessage.set(res.message || 'Registration failed.');
         }
       },
       error: (err) => {
         this.isLoading.set(false);
-        this.errorMessage.set(err.error?.message || 'Registration failed.');
+        this.errorMessage.set(err?.error?.message || err?.error?.error || 'Registration failed.');
       }
     });
   }

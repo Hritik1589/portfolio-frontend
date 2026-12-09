@@ -1,4 +1,3 @@
-
 <div class="register-page">
 
   <!-- =========================================================
@@ -128,7 +127,7 @@
     ======================================================== -->
 
     @if (errorMessage()) {
-      <div class="global-alert error-alert">
+      <div class="global-alert error-alert" role="alert">
 
         <div class="alert-icon">
           !
@@ -150,7 +149,7 @@
     ======================================================== -->
 
     @if (successMessage() && !isLoading()) {
-      <div class="global-alert success-alert">
+      <div class="global-alert success-alert" role="status">
 
         <div class="alert-icon">
           ✓
@@ -311,7 +310,7 @@
           registerForm.controls.email.hasError('invalidDomain')
         ) {
           <small class="field-error">
-            Please use Gmail, Yahoo, Outlook, Hotmail, iCloud or another supported provider.
+            Disposable email addresses are not allowed. Please use a valid work or personal email.
           </small>
         }
 
@@ -319,7 +318,7 @@
 
 
       <!-- =====================================================
-           MOBILE
+           MOBILE (OPTIONAL, INTERNATIONAL-FRIENDLY)
       ====================================================== -->
 
       <div
@@ -330,7 +329,8 @@
         "
         [class.field-valid]="
           registerForm.controls.mobile.touched &&
-          registerForm.controls.mobile.valid
+          registerForm.controls.mobile.valid &&
+          registerForm.controls.mobile.value.trim().length > 0
         "
       >
 
@@ -347,19 +347,20 @@
           formControlName="mobile"
           placeholder=" "
           autocomplete="tel"
-          inputmode="numeric"
-          maxlength="10"
+          inputmode="tel"
+          maxlength="16"
         >
 
         <label for="mobile">
           Mobile Number
-          <span class="required-label">Required</span>
+          <span class="required-label">Optional</span>
         </label>
 
         <span class="field-status">
           @if (
             registerForm.controls.mobile.touched &&
-            registerForm.controls.mobile.valid
+            registerForm.controls.mobile.valid &&
+            registerForm.controls.mobile.value.trim().length > 0
           ) {
             ✓
           }
@@ -369,19 +370,10 @@
 
         @if (
           registerForm.controls.mobile.touched &&
-          registerForm.controls.mobile.hasError('required')
-        ) {
-          <small class="field-error">
-            Mobile number is required.
-          </small>
-        }
-
-        @if (
-          registerForm.controls.mobile.touched &&
           registerForm.controls.mobile.hasError('pattern')
         ) {
           <small class="field-error">
-            Enter a valid 10-digit Indian mobile number.
+            Enter a valid 10 to 15-digit phone number (optional + country code).
           </small>
         }
 
@@ -674,7 +666,7 @@
 
       <div class="divider-core">
         <i></i>
-        <span>OR CONTINUE WITH</span>
+        <span>QUICK ACCESS</span>
         <i></i>
       </div>
 
@@ -684,46 +676,31 @@
 
 
     <!-- =======================================================
-         SOCIAL LOGIN
+         RECRUITER / GUEST ACCESS (REPLACES UNWIRED OAUTH BUTTONS)
     ======================================================== -->
 
     <div class="social-buttons">
 
-      <button type="button" class="social-btn">
+      <a
+        routerLink="/login"
+        [state]="{ demo: true }"
+        class="social-btn"
+        style="grid-column: 1 / -1; text-decoration: none;"
+      >
 
         <span class="social-icon google">
-          G
+          ⚡
         </span>
 
         <span class="social-text">
-          Google
+          Recruiter / Guest 1-Click Demo
         </span>
 
         <span class="social-arrow">
-          ↗
+          →
         </span>
 
-      </button>
-
-      <button type="button" class="social-btn">
-
-        <span class="social-icon github">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.61-3.37-1.18-3.37-1.18-.46-1.18-1.11-1.5-1.11-1.5-.91-.63.07-.62.07-.62 1 .07 1.53 1.03 1.53 1.03.9 1.53 2.35 1.09 2.92.83.09-.65.35-1.09.64-1.34-2.22-.25-4.56-1.11-4.56-4.95 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02A9.6 9.6 0 0 1 12 6.91c.85 0 1.71.11 2.51.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.85-2.35 4.7-4.58 4.95.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"
-            />
-          </svg>
-        </span>
-
-        <span class="social-text">
-          GitHub
-        </span>
-
-        <span class="social-arrow">
-          ↗
-        </span>
-
-      </button>
+      </a>
 
     </div>
 
@@ -837,4 +814,3 @@
   </main>
 
 </div>
-
