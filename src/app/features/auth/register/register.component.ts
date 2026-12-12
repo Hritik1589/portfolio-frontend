@@ -31,6 +31,17 @@ export function passwordsMatchValidator(
 }
 
 /* ---------------------------------------------
+  Optional Mobile Validator (Ignores Empty / Spaces)
+----------------------------------------------*/
+export function optionalMobileValidator(
+  control: AbstractControl
+): ValidationErrors | null {
+  const mobile = (control.value ?? '').trim();
+  if (!mobile) return null;
+  return /^\+?[0-9]{10,15}$/.test(mobile) ? null : { pattern: true };
+}
+
+/* ---------------------------------------------
   Email Domain Validator (Allows Corporate + Personal, Blocks Throwaway)
 ----------------------------------------------*/
 export function disposableEmailValidator(
@@ -95,7 +106,7 @@ export class RegisterComponent implements OnDestroy {
     name: ['', [Validators.required, Validators.minLength(2)]],
     email: ['', [Validators.required, Validators.email, disposableEmailValidator]],
     // Optional & international-friendly (10–15 digits, optional leading +)
-    mobile: ['', [Validators.pattern('^\\+?[0-9]{10,15}$')]],
+    mobile: ['', [optionalMobileValidator]],
     password: ['', [Validators.required, Validators.minLength(8)]],
     confirmPassword: ['', Validators.required]
   }, {
@@ -106,12 +117,10 @@ export class RegisterComponent implements OnDestroy {
     Constructor
   ----------------------------- */
   constructor() {
-    // Fixed: FormControl.value is not a signal, so subscribe via valueChanges
     this.registerForm.controls.password.valueChanges
       .pipe(takeUntilDestroyed())
       .subscribe(password => this.calculateStrength(password));
 
-    // Clear banner error as soon as the user edits any input
     this.registerForm.valueChanges
       .pipe(takeUntilDestroyed())
       .subscribe(() => {
@@ -243,10 +252,12 @@ export class RegisterComponent implements OnDestroy {
     this.successMessage.set('');
 
     const { confirmPassword, name, email, mobile, password } = this.registerForm.getRawValue();
+    const cleanMobile = mobile.trim();
+
     const payload = {
       name: name.trim(),
       email: email.trim().toLowerCase(),
-      mobile: mobile.trim(),
+      ...(cleanMobile ? { mobile: cleanMobile } : {}),
       password
     };
 
