@@ -17,6 +17,7 @@ import {
 } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
 import { AuthService } from '../../../core/services/auth.service';
+import { ApiResponse, JwtResponse } from '../../../core/models/auth.model';
 
 @Component({
   selector: 'app-login',
@@ -38,17 +39,12 @@ export class LoginComponent implements OnInit, AfterViewInit, OnDestroy {
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
 
-  // Replace with your pre-verified ROLE_USER demo account credentials
-  private readonly DEMO_CREDENTIALS = {
-    username: 'recruiter@demo.com',
-    password: 'Recruiter@123'
-  };
-
   // ============================
   // Signals
   // ============================
 
   isLoading = signal(false);
+  isDemoLoading = signal(false);
   showPassword = signal(false);
   errorMessage = signal('');
   successMessage = signal('');
@@ -82,7 +78,6 @@ export class LoginComponent implements OnInit, AfterViewInit, OnDestroy {
   private redirectTimer?: ReturnType<typeof setTimeout>;
 
   constructor() {
-    // Clear stale error banner as soon as the user edits the form
     this.loginForm.valueChanges
       .pipe(takeUntilDestroyed())
       .subscribe(() => {
@@ -97,16 +92,19 @@ export class LoginComponent implements OnInit, AfterViewInit, OnDestroy {
   // ============================
 
   ngOnInit(): void {
-    // Clear only auth session keys instead of wiping all localStorage
     localStorage.removeItem('user_active');
     localStorage.removeItem('access_token');
+    localStorage.removeItem('refresh_token');
     localStorage.removeItem('token');
     localStorage.removeItem('user');
 
-    // Read navigation state passed from RegisterComponent
     const navState = typeof window !== 'undefined'
       ? (window.history.state as { email?: string; demo?: boolean } | null)
       : null;
+
+    if (navState?.email || navState?.demo) {
+      window.history.replaceState({}, '');
+    }
 
     if (navState?.email) {
       this.loginForm.controls.username.setValue(navState.email);
@@ -181,16 +179,19 @@ export class LoginComponent implements OnInit, AfterViewInit, OnDestroy {
   loginAsRecruiter(): void {
     if (this.isLoading()) return;
 
-    this.loginForm.setValue({
-      username: this.DEMO_CREDENTIALS.username,
-      password: this.DEMO_CREDENTIALS.password
-    });
+    this.isLoading.set(true);
+    this.isDemoLoading.set(true);
+    this.errorMessage.set('');
+    this.successMessage.set('');
 
-    this.onSubmit();
+    this.authService.demoLogin().subscribe({
+      next: (response) => this.handleLoginSuccess(response),
+      error: (err) => this.handleLoginError(err)
+    });
   }
 
   // ============================
-  // Login
+  // Manual Login
   // ============================
 
   onSubmit(): void {
@@ -202,6 +203,7 @@ export class LoginComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     this.isLoading.set(true);
+    this.isDemoLoading.set(false);
     this.errorMessage.set('');
     this.successMessage.set('');
 
@@ -211,62 +213,67 @@ export class LoginComponent implements OnInit, AfterViewInit, OnDestroy {
       password
     };
 
-    this.authService
-      .login(payload)
-      .subscribe({
-        next: (response) => {
-          this.isLoading.set(false);
+    this.authService.login(payload).subscribe({
+      next: (response) => this.handleLoginSuccess(response),
+      error: (err) => this.handleLoginError(err, payload.username)
+    });
+  }
 
-          if (!response.success) {
-            this.errorMessage.set(response.message || 'Unable to login.');
-            return;
-          }
+  // ============================
+  // Shared Response Handlers
+  // ============================
 
-          this.successMessage.set('Welcome back!');
+  private handleLoginSuccess(response: ApiResponse<JwtResponse>): void {
+    this.isLoading.set(false);
+    this.isDemoLoading.set(false);
 
-          const roles: string[] = response.data?.roles || [];
+    if (!response.success) {
+      this.errorMessage.set(response.message || 'Unable to login.');
+      return;
+    }
 
-          // 1. Save session state & token
-          localStorage.setItem('user_active', 'true');
-          if (response.data?.accessToken) {
-            localStorage.setItem('access_token', response.data.accessToken);
-            localStorage.setItem('token', response.data.accessToken);
-          }
+    this.successMessage.set('Welcome back!');
 
-          // 2. Save user object with roles for roleGuard
-          localStorage.setItem('user', JSON.stringify({ roles }));
+    const roles: string[] = response.data?.roles || [];
 
-          // 3. Smoothly redirect based on user role
-          this.redirectTimer = setTimeout(() => {
-            if (roles.includes('ROLE_ADMIN') || roles.includes('ADMIN')) {
-              this.router.navigate(['/admin/dashboard']);
-            } else if (roles.includes('ROLE_USER') || roles.includes('USER')) {
-              this.router.navigate(['/user/dashboard']);
-            } else {
-              this.router.navigate(['/']);
-            }
-          }, 500);
-        },
-        error: (err) => {
-          this.isLoading.set(false);
-          const errorMsg = err?.error?.message || err?.error?.error || 'Unable to login.';
-          this.errorMessage.set(errorMsg);
+    localStorage.setItem('user_active', 'true');
+    if (response.data?.accessToken) {
+      localStorage.setItem('access_token', response.data.accessToken);
+      localStorage.setItem('token', response.data.accessToken);
+    }
+    localStorage.setItem('user', JSON.stringify({ roles }));
 
-          const errorLower = errorMsg.toLowerCase();
-          const isDisabledError =
-            errorLower.includes('disabled') ||
-            errorLower.includes('inactive') ||
-            errorLower.includes('not verified');
+    this.redirectTimer = setTimeout(() => {
+      if (roles.includes('ROLE_ADMIN') || roles.includes('ADMIN')) {
+        this.router.navigate(['/admin/dashboard']);
+      } else if (roles.includes('ROLE_USER') || roles.includes('USER')) {
+        this.router.navigate(['/user/dashboard']);
+      } else {
+        this.router.navigate(['/']);
+      }
+    }, 500);
+  }
 
-          if (isDisabledError) {
-            this.errorMessage.set('Account not verified. Redirecting to OTP...');
-            this.redirectTimer = setTimeout(() => {
-              this.router.navigate(['/verify-otp'], {
-                state: { email: payload.username }
-              });
-            }, 1200);
-          }
-        }
-      });
+  private handleLoginError(err: any, attemptedUsername?: string): void {
+    this.isLoading.set(false);
+    this.isDemoLoading.set(false);
+
+    const errorMsg = err?.error?.message || err?.error?.error || 'Unable to login.';
+    this.errorMessage.set(errorMsg);
+
+    const errorLower = errorMsg.toLowerCase();
+    const isDisabledError =
+      errorLower.includes('disabled') ||
+      errorLower.includes('inactive') ||
+      errorLower.includes('not verified');
+
+    if (isDisabledError && attemptedUsername) {
+      this.errorMessage.set('Account not verified. Redirecting to OTP...');
+      this.redirectTimer = setTimeout(() => {
+        this.router.navigate(['/verify-otp'], {
+          state: { email: attemptedUsername }
+        });
+      }, 1200);
+    }
   }
 }
