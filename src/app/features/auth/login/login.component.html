@@ -34,14 +34,15 @@
     <div
       class="spotlight"
       [style.left.px]="mouseX()"
-      [style.top.px]="mouseY()">
+      [style.top.px]="mouseY()"
+      aria-hidden="true">
     </div>
 
     <!-- Animated border -->
-    <div class="border-glow"></div>
+    <div class="border-glow" aria-hidden="true"></div>
 
     <!-- Top shine -->
-    <div class="card-shine"></div>
+    <div class="card-shine" aria-hidden="true"></div>
 
     <!-- ================= BRAND ================= -->
 
@@ -53,7 +54,8 @@
           <svg
             viewBox="0 0 24 24"
             fill="none"
-            stroke="currentColor">
+            stroke="currentColor"
+            aria-hidden="true">
 
             <path
               d="M12 15v2"
@@ -92,7 +94,7 @@
       <h1>Welcome back<span>.</span></h1>
 
       <p>
-        Sign in to continue to your account.
+        Sign in to continue or use 1-click guest access.
       </p>
 
     </div>
@@ -101,7 +103,7 @@
 
     @if (errorMessage()) {
 
-      <div class="alert error">
+      <div class="alert error" role="alert">
         <span class="alert-icon">!</span>
 
         <span>
@@ -113,7 +115,7 @@
 
     @if (successMessage()) {
 
-      <div class="alert success">
+      <div class="alert success" role="status">
         <span class="success-check">✓</span>
 
         <span>
@@ -128,6 +130,7 @@
     <form
       [formGroup]="loginForm"
       (ngSubmit)="onSubmit()"
+      novalidate
       autocomplete="on">
 
       <!-- Username -->
@@ -144,7 +147,8 @@
           <svg
             viewBox="0 0 24 24"
             fill="none"
-            stroke="currentColor">
+            stroke="currentColor"
+            aria-hidden="true">
 
             <path
               d="M20 21a8 8 0 0 0-16 0"
@@ -171,6 +175,7 @@
             formControlName="username"
             type="text"
             autocomplete="username"
+            spellcheck="false"
             placeholder="Enter your email or mobile">
 
         </div>
@@ -202,7 +207,8 @@
           <svg
             viewBox="0 0 24 24"
             fill="none"
-            stroke="currentColor">
+            stroke="currentColor"
+            aria-hidden="true">
 
             <rect
               x="4"
@@ -244,7 +250,7 @@
 
           @if (showPassword()) {
 
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
               <path
                 d="M3 3l18 18"
                 stroke-width="1.8"
@@ -268,7 +274,7 @@
 
           } @else {
 
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
 
               <path
                 d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"
@@ -289,8 +295,17 @@
       </div>
 
       @if (
-        loginForm.controls.password.invalid &&
-        loginForm.controls.password.touched
+        loginForm.controls.password.touched &&
+        loginForm.controls.password.hasError('required')
+      ) {
+
+        <div class="field-error">
+          Password is required.
+        </div>
+
+      } @else if (
+        loginForm.controls.password.touched &&
+        loginForm.controls.password.hasError('minlength')
       ) {
 
         <div class="field-error">
@@ -336,7 +351,8 @@
             <svg
               viewBox="0 0 24 24"
               fill="none"
-              stroke="currentColor">
+              stroke="currentColor"
+              aria-hidden="true">
 
               <path
                 d="M5 12h14"
@@ -357,6 +373,42 @@
 
       </button>
 
+      <!-- ================= RECRUITER 1-CLICK DEMO ================= -->
+
+      <button
+        type="button"
+        class="create-account"
+        style="width: 100%; margin-top: 12px; cursor: pointer;"
+        (click)="loginAsRecruiter()"
+        [disabled]="isLoading()">
+
+        @if (isLoading()) {
+          Waking up demo server...
+        } @else {
+          ⚡ Recruiter / Guest 1-Click Demo
+        }
+
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          aria-hidden="true">
+
+          <path
+            d="M5 12h14"
+            stroke-width="1.8"
+            stroke-linecap="round"/>
+
+          <path
+            d="m13 6 6 6-6 6"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"/>
+
+        </svg>
+
+      </button>
+
     </form>
 
     <!-- ================= FOOTER ================= -->
@@ -374,7 +426,8 @@
       <svg
         viewBox="0 0 24 24"
         fill="none"
-        stroke="currentColor">
+        stroke="currentColor"
+        aria-hidden="true">
 
         <path
           d="M5 12h14"

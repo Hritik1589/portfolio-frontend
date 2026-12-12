@@ -4,18 +4,17 @@ import {
   ViewChild,
   AfterViewInit,
   OnDestroy,
-  OnInit, // ðŸš¨ Added OnInit import
+  OnInit,
   inject,
   signal
 } from '@angular/core';
-
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import {
   FormBuilder,
   ReactiveFormsModule,
   Validators
 } from '@angular/forms';
-
 import { Router, RouterModule } from '@angular/router';
 import { AuthService } from '../../../core/services/auth.service';
 
@@ -30,7 +29,7 @@ import { AuthService } from '../../../core/services/auth.service';
   templateUrl: './login.component.html',
   styleUrl: './login.component.scss'
 })
-export class LoginComponent implements OnInit, AfterViewInit, OnDestroy { // ðŸš¨ Added OnInit
+export class LoginComponent implements OnInit, AfterViewInit, OnDestroy {
 
   @ViewChild('tiltCard')
   tiltCard!: ElementRef<HTMLDivElement>;
@@ -38,6 +37,12 @@ export class LoginComponent implements OnInit, AfterViewInit, OnDestroy { // ðŸš
   private readonly fb = inject(FormBuilder);
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
+
+  // Replace with your pre-verified ROLE_USER demo account credentials
+  private readonly DEMO_CREDENTIALS = {
+    username: 'recruiter@demo.com',
+    password: 'Recruiter@123'
+  };
 
   // ============================
   // Signals
@@ -65,13 +70,8 @@ export class LoginComponent implements OnInit, AfterViewInit, OnDestroy { // ðŸš
     ]
   });
 
-  // ðŸš¨ Clears old data when the login page loads
-  ngOnInit(): void {
-    localStorage.clear(); 
-  }
-
   // ============================
-  // 3D Tilt Variables
+  // 3D Tilt & Timer Variables
   // ============================
 
   private targetRotateX = 0;
@@ -79,10 +79,43 @@ export class LoginComponent implements OnInit, AfterViewInit, OnDestroy { // ðŸš
   private currentRotateX = 0;
   private currentRotateY = 0;
   private animationId = 0;
+  private redirectTimer?: ReturnType<typeof setTimeout>;
+
+  constructor() {
+    // Clear stale error banner as soon as the user edits the form
+    this.loginForm.valueChanges
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => {
+        if (this.errorMessage()) {
+          this.errorMessage.set('');
+        }
+      });
+  }
 
   // ============================
   // Lifecycle
   // ============================
+
+  ngOnInit(): void {
+    // Clear only auth session keys instead of wiping all localStorage
+    localStorage.removeItem('user_active');
+    localStorage.removeItem('access_token');
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+
+    // Read navigation state passed from RegisterComponent
+    const navState = typeof window !== 'undefined'
+      ? (window.history.state as { email?: string; demo?: boolean } | null)
+      : null;
+
+    if (navState?.email) {
+      this.loginForm.controls.username.setValue(navState.email);
+    }
+
+    if (navState?.demo) {
+      this.loginAsRecruiter();
+    }
+  }
 
   ngAfterViewInit(): void {
     this.animateCard();
@@ -90,6 +123,9 @@ export class LoginComponent implements OnInit, AfterViewInit, OnDestroy { // ðŸš
 
   ngOnDestroy(): void {
     cancelAnimationFrame(this.animationId);
+    if (this.redirectTimer) {
+      clearTimeout(this.redirectTimer);
+    }
   }
 
   // ============================
@@ -101,10 +137,10 @@ export class LoginComponent implements OnInit, AfterViewInit, OnDestroy { // ðŸš
     const rect = this.tiltCard.nativeElement.getBoundingClientRect();
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
-    
+
     this.mouseX.set(x);
     this.mouseY.set(y);
-    
+
     this.targetRotateY = ((x / rect.width) - 0.5) * 18;
     this.targetRotateX = -((y / rect.height) - 0.5) * 18;
   }
@@ -139,10 +175,27 @@ export class LoginComponent implements OnInit, AfterViewInit, OnDestroy { // ðŸš
   }
 
   // ============================
+  // 1-Click Recruiter Demo Login
+  // ============================
+
+  loginAsRecruiter(): void {
+    if (this.isLoading()) return;
+
+    this.loginForm.setValue({
+      username: this.DEMO_CREDENTIALS.username,
+      password: this.DEMO_CREDENTIALS.password
+    });
+
+    this.onSubmit();
+  }
+
+  // ============================
   // Login
   // ============================
 
   onSubmit(): void {
+    if (this.isLoading()) return;
+
     if (this.loginForm.invalid) {
       this.loginForm.markAllAsTouched();
       return;
@@ -152,39 +205,47 @@ export class LoginComponent implements OnInit, AfterViewInit, OnDestroy { // ðŸš
     this.errorMessage.set('');
     this.successMessage.set('');
 
+    const { username, password } = this.loginForm.getRawValue();
+    const payload = {
+      username: username.trim(),
+      password
+    };
+
     this.authService
-      .login(this.loginForm.getRawValue())
+      .login(payload)
       .subscribe({
         next: (response) => {
           this.isLoading.set(false);
 
-          if (response.success) {
-            this.successMessage.set('Welcome back!');
-            
-            const roles: string[] = response.data?.roles || [];
-
-            // 1. Save session state & token
-            localStorage.setItem('user_active', 'true');
-            if (response.data?.accessToken) {
-              localStorage.setItem('access_token', response.data.accessToken);
-              localStorage.setItem('token', response.data.accessToken); // Saved as both just in case your interceptor uses 'token'
-            }
-
-            // 2. ðŸš¨ CRITICAL: Save the user object with roles so the roleGuard can read it
-            const userObj = { roles: roles };
-            localStorage.setItem('user', JSON.stringify(userObj));
-
-            // 3. Smoothly redirect based on user role
-            setTimeout(() => {
-              if (roles.includes('ROLE_ADMIN') || roles.includes('ADMIN')) {
-                this.router.navigate(['/admin/dashboard']);
-              } else if (roles.includes('ROLE_USER') || roles.includes('USER')) {
-                this.router.navigate(['/user/dashboard']);
-              } else {
-                this.router.navigate(['/']);
-              }
-            }, 1000);
+          if (!response.success) {
+            this.errorMessage.set(response.message || 'Unable to login.');
+            return;
           }
+
+          this.successMessage.set('Welcome back!');
+
+          const roles: string[] = response.data?.roles || [];
+
+          // 1. Save session state & token
+          localStorage.setItem('user_active', 'true');
+          if (response.data?.accessToken) {
+            localStorage.setItem('access_token', response.data.accessToken);
+            localStorage.setItem('token', response.data.accessToken);
+          }
+
+          // 2. Save user object with roles for roleGuard
+          localStorage.setItem('user', JSON.stringify({ roles }));
+
+          // 3. Smoothly redirect based on user role
+          this.redirectTimer = setTimeout(() => {
+            if (roles.includes('ROLE_ADMIN') || roles.includes('ADMIN')) {
+              this.router.navigate(['/admin/dashboard']);
+            } else if (roles.includes('ROLE_USER') || roles.includes('USER')) {
+              this.router.navigate(['/user/dashboard']);
+            } else {
+              this.router.navigate(['/']);
+            }
+          }, 500);
         },
         error: (err) => {
           this.isLoading.set(false);
@@ -192,19 +253,18 @@ export class LoginComponent implements OnInit, AfterViewInit, OnDestroy { // ðŸš
           this.errorMessage.set(errorMsg);
 
           const errorLower = errorMsg.toLowerCase();
-          const isDisabledError = errorLower.includes('disabled') || 
-                                  errorLower.includes('inactive') || 
-                                  errorLower.includes('not verified');
-                                  
+          const isDisabledError =
+            errorLower.includes('disabled') ||
+            errorLower.includes('inactive') ||
+            errorLower.includes('not verified');
+
           if (isDisabledError) {
             this.errorMessage.set('Account not verified. Redirecting to OTP...');
-            const userEmail = this.loginForm.getRawValue().username;
-            
-            setTimeout(() => {
-              this.router.navigate(['/verify-otp'], { 
-                state: { email: userEmail } 
+            this.redirectTimer = setTimeout(() => {
+              this.router.navigate(['/verify-otp'], {
+                state: { email: payload.username }
               });
-            }, 1500);
+            }, 1200);
           }
         }
       });
